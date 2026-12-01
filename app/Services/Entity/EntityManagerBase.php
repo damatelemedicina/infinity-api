@@ -291,11 +291,15 @@ class EntityManagerBase implements EntityManager
 
     private function doFormat($Map, $result) {
         if (!$result || !$Map) return $result;
-        foreach ($result as $data) {
+        foreach ($result as $key => $row) {
+            // Copia a linha: o DbManager guarda em cache o último resultado e,
+            // se a mesma query se repetir, as datas seriam formatadas duas vezes.
+            $data = clone $row;
+            $result[$key] = $data;
             foreach ($Map['column_type'] as $name => $type) {
                 switch ($type) {
                     case 'datetime':
-                        $data->{$name} = Carbon::parse($data->{$name})->format('d/m/Y h:i:s');
+                        $data->{$name} = $this->formatDateTime($data->{$name});
                         break;
                     default:
                         break;
@@ -303,6 +307,17 @@ class EntityManagerBase implements EntityManager
             }
         }
         return $result;
+    }
+
+    private function formatDateTime($value)
+    {
+        // Se vier em d/m/Y, converte para Y-m-d (mantendo a hora) antes do parse,
+        // pois o Carbon lê datas com barra como mês/dia.
+        if (is_string($value) && preg_match('/^(\d{2})\/(\d{2})\/(\d{4})(.*)$/', $value, $parts)) {
+            $value = $parts[3] . '-' . $parts[2] . '-' . $parts[1] . $parts[4];
+        }
+
+        return Carbon::parse($value)->format('d/m/Y h:i:s');
     }
 
     private function orderBy($entity, $options) {
