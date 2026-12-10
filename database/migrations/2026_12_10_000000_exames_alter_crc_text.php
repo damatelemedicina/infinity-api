@@ -17,8 +17,6 @@ class ExamesAlterCrcText extends Migration
 
     public function down()
     {
-        DB::statement('UPDATE `exames` SET `crc` = LEFT(`crc`, 20) WHERE CHAR_LENGTH(`crc`) > 20');
-
         $this->alterar('VARCHAR(20)', '`crc`');
     }
 
