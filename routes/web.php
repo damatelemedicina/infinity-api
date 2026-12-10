@@ -172,13 +172,8 @@ Route::get('/sound', function (Request $request) {
         abort(404);
     }
 
-    $file = File::get($path);
-    $type = File::mimeType($path);
-
-    $response = Response::make($file, 200);
-    $response->header("Content-Type", $type);
-
-    return $response;
+    // response()->file atende pedidos de trecho (Range), necessário para o navegador repetir o áudio
+    return response()->file($path);
 });
 
 /**
