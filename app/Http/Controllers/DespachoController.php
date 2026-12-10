@@ -13,6 +13,7 @@ use App\Models\Exame;
 use App\Models\TipoExame;
 
 use App\ViewModels\ExameViewModel;
+use App\Services\DespachoRegraService;
 
 use App\Exceptions\MedicoNaoEncontradoException;
 use App\Exceptions\UsuarioNaoAssociadoAMedicoException;
@@ -26,6 +27,7 @@ class DespachoController extends Controller
     private static $NOME_DA_REGRA_NAO_INFORMADA = "Nome da regra não informada!";
     private static $TIPO_DE_EXAME_NAO_INFORMADO = "Tipo de exame não informado!";
     private static $REGRA_NAO_ENCONTRADA = "Regra não encontrada!";
+    private static $REGRA_EM_CONFLITO = "Já existe exclusividade de outro médico para o mesmo cliente, tipo de exame e horário: regra \"%s\" (#%d).";
 
     private static $SEMANA_TODA = "DOM,SEG,TER,QUA,QUI,SEX,SAB";
     private static $PRIMEIRA_HORA = '00:00:00';
@@ -44,6 +46,15 @@ class DespachoController extends Controller
         if (!$data['DespachoTipoRegra']) throw new DespachoException(Self::$TIPO_DE_REGRA_NAO_INFORMADA);
         if (!$data['DespachoMedico']) throw new DespachoException(Self::$MEDICO_NAO_INFORMADO);
         if (!$data['DespachoTipoExame']) throw new DespachoException(Self::$TIPO_DE_EXAME_NAO_INFORMADO);
+    }
+
+    private function validarConflito($regra) {
+        if ($regra->tipo != Self::$REGRA_EXCLUSIVIDADE) return;
+        if (!filter_var($regra->ativa, FILTER_VALIDATE_BOOLEAN)) return;
+        $despachoRegraService = new DespachoRegraService();
+        $conflito = $despachoRegraService->getConflito($regra);
+        if (!$conflito) return;
+        throw new DespachoException(sprintf(Self::$REGRA_EM_CONFLITO, $conflito->nome, $conflito->id));
     }
 
     public function setRegraDespacho(Request $request) {
@@ -73,6 +84,8 @@ class DespachoController extends Controller
         $regra->hora_inicial = $this->checkIfNull($data['DespachoHoraInicial'], Self::$PRIMEIRA_HORA);
         $regra->hora_final = $this->checkIfNull($data['DespachoHoraFinal'], Self::$ULTIMA_HORA);
         $regra->incompleto = $regra->tipo == Self::$REGRA_EXCLUSIVIDADE ? $data['DespachoIncompleto'] : false;
+
+        $this->validarConflito($regra);
 
         $regra->save();
 
