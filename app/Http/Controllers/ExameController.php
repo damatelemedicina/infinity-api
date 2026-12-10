@@ -36,7 +36,7 @@ use App\Models\Impossibilidade;
 use App\Models\DespachoFila;
 use App\Models\DespachoRecusa;
 use App\Models\MedicoExame;
-use App\Models\DespachoRegra;
+use App\Services\DespachoRegraService;
 
 use App\Utils\Dicom;
 use App\Utils\DicomFields;
@@ -1671,30 +1671,13 @@ class ExameController extends Controller
         return [];
     }
 
-    private function regraAplicavel($regra) {
-        $diasDaSemana = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SAB'];
-        $dia = $diasDaSemana[date('w')];
-        if (strpos($regra->dias, $dia) === false) return false;
-        $horaAtual = time();
-        $horaInicial = strtotime($regra->hora_inicial);
-        $horaFinal = strtotime($regra->hora_final);
-        return $horaAtual >= $horaInicial && $horaAtual <= $horaFinal;
-    }
-
     private function verificaSePodeRecusar($exame, $matrizId) {
         if (!$exame) throw new ExameNaoEncontradoException();
         $medicos = ExameViewModel::getMedicosDoExame($exame->exame_id, $matrizId);
         if (count($medicos) == 1) throw new RecusaNaoPermitidaException('Recusa não permitida [01]');
 
-        $regra = DespachoRegra::where([
-            'ativa' => 1,
-            'tipo' => Self::$REGRA_TIPO_EXCLUSIVIDADE,
-            'medico_id' => $exame->medico_id,
-            'tipo_exame_id' => $exame->exame_id,
-            'cliente_id' => $exame->cliente_id // cliente específico
-        ])->first();
-
-        if ($regra && $this->regraAplicavel($regra)) { // cliente especifico e dentro do horário
+        $despachoRegraService = new DespachoRegraService();
+        if ($despachoRegraService->isDono($exame, $exame->medico_id)) {
             throw new RecusaNaoPermitidaException('Recusa não permitida [02]');
         }
 
