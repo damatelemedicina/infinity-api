@@ -26,14 +26,19 @@ class DespachoController extends Controller
     private static $TIPO_DE_REGRA_NAO_INFORMADA = "Tipo de regra não informada!";
     private static $NOME_DA_REGRA_NAO_INFORMADA = "Nome da regra não informada!";
     private static $TIPO_DE_EXAME_NAO_INFORMADO = "Tipo de exame não informado!";
+    private static $CLIENTE_OU_EXAME_NAO_INFORMADO = "Informe o cliente, o tipo de exame ou os dois!";
     private static $REGRA_NAO_ENCONTRADA = "Regra não encontrada!";
-    private static $REGRA_EM_CONFLITO = "Já existe exclusividade de outro médico para o mesmo cliente, tipo de exame e horário: regra \"%s\" (#%d).";
+    private static $REGRA_EM_CONFLITO = "Dois médicos ficariam donos do mesmo exame: a regra \"%s\" (#%d) de outro médico tem o mesmo escopo ou se cruza com ele (cliente e tipo de exame) no mesmo horário.";
+
+    private static $EXCLUSAO_ANULA_EXCLUSIVIDADE = "Conflito com a regra \"%s\" (#%d) do mesmo médico: a exclusão cobre todo o escopo da exclusividade no mesmo horário.";
+    private static $EXCLUSAO_REPETIDA = "Já existe a exclusão \"%s\" (#%d) do mesmo médico com o mesmo cliente e tipo de exame no mesmo horário.";
 
     private static $SEMANA_TODA = "DOM,SEG,TER,QUA,QUI,SEX,SAB";
     private static $PRIMEIRA_HORA = '00:00:00';
     private static $ULTIMA_HORA = '23:59:00';
 
     private static $REGRA_EXCLUSIVIDADE = "EXCLUSIVIDADE";
+    private static $REGRA_EXCLUSAO = "EXCLUSAO";
 
     public function getRegras(Request $request) {
         $this->validarRequisicao($request);
@@ -45,16 +50,29 @@ class DespachoController extends Controller
         if (!$data['DespachoNomeRegra']) throw new DespachoException(Self::$NOME_DA_REGRA_NAO_INFORMADA);
         if (!$data['DespachoTipoRegra']) throw new DespachoException(Self::$TIPO_DE_REGRA_NAO_INFORMADA);
         if (!$data['DespachoMedico']) throw new DespachoException(Self::$MEDICO_NAO_INFORMADO);
+        $tipo = $data['DespachoTipoRegra'];
+        $comEscopoLivre = in_array($tipo, [Self::$REGRA_EXCLUSIVIDADE, Self::$REGRA_EXCLUSAO]);
+        if ($comEscopoLivre) {
+            if (!$data['DespachoTipoExame'] && !$data['DespachoCliente']) throw new DespachoException(Self::$CLIENTE_OU_EXAME_NAO_INFORMADO);
+            return;
+        }
         if (!$data['DespachoTipoExame']) throw new DespachoException(Self::$TIPO_DE_EXAME_NAO_INFORMADO);
     }
 
     private function validarConflito($regra) {
-        if ($regra->tipo != Self::$REGRA_EXCLUSIVIDADE) return;
+        if (!in_array($regra->tipo, [Self::$REGRA_EXCLUSIVIDADE, Self::$REGRA_EXCLUSAO])) return;
         if (!filter_var($regra->ativa, FILTER_VALIDATE_BOOLEAN)) return;
         $despachoRegraService = new DespachoRegraService();
-        $conflito = $despachoRegraService->getConflito($regra);
+
+        if ($regra->tipo == Self::$REGRA_EXCLUSIVIDADE) {
+            $conflito = $despachoRegraService->getConflito($regra);
+            if ($conflito) throw new DespachoException(sprintf(Self::$REGRA_EM_CONFLITO, $conflito->nome, $conflito->id));
+        }
+
+        $conflito = $despachoRegraService->getConflitoDoMedico($regra);
         if (!$conflito) return;
-        throw new DespachoException(sprintf(Self::$REGRA_EM_CONFLITO, $conflito->nome, $conflito->id));
+        $mensagem = $conflito->tipo == $regra->tipo ? Self::$EXCLUSAO_REPETIDA : Self::$EXCLUSAO_ANULA_EXCLUSIVIDADE;
+        throw new DespachoException(sprintf($mensagem, $conflito->nome, $conflito->id));
     }
 
     public function setRegraDespacho(Request $request) {
@@ -80,7 +98,8 @@ class DespachoController extends Controller
         $regra->cliente_id = $this->checkIfNull($data['DespachoCliente'], 0);
         $regra->tipo_exame_id = $this->checkIfNull($data['DespachoTipoExame'], 0);
         $regra->quantidade = $this->checkIfNull($data['DespachoQuantidade'], 0);
-        $regra->dias = $this->checkIfNull($data['DespachoDias'], Self::$SEMANA_TODA);
+        $dias = (new DespachoRegraService())->getDias($this->checkIfNull($data['DespachoDias'], Self::$SEMANA_TODA));
+        $regra->dias = $dias ? implode(',', $dias) : Self::$SEMANA_TODA;
         $regra->hora_inicial = $this->checkIfNull($data['DespachoHoraInicial'], Self::$PRIMEIRA_HORA);
         $regra->hora_final = $this->checkIfNull($data['DespachoHoraFinal'], Self::$ULTIMA_HORA);
         $regra->incompleto = $regra->tipo == Self::$REGRA_EXCLUSIVIDADE ? $data['DespachoIncompleto'] : false;
@@ -183,6 +202,7 @@ class DespachoController extends Controller
     public function serverProcessingRegraDespacho(Request $request) {
         $this->validarRequisicao($request, Self::$BODY_REQUIRED);
         $empresa = $this->getEmpresaByLogin($this->getEmpresaDoDominio($request));
-        return DespachoRegra::serverProcessing($empresa->id);
+        $medico_id = $request['body']['medico_id'] ?? null;
+        return DespachoRegra::serverProcessing($empresa->id, $medico_id);
     }
 }

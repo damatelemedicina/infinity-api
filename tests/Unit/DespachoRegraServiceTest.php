@@ -13,6 +13,7 @@ class DespachoRegraServiceTest extends TestCase
     const OUTRO_CLIENTE = 901;
     const ANA = 200;
     const BIA = 300;
+    const CAIO = 400;
 
     protected function setUp(): void
     {
@@ -98,6 +99,162 @@ class DespachoRegraServiceTest extends TestCase
         $this->assertFalse($service->cruzaPeriodo($manha, $tarde));
         $this->assertFalse($service->cruzaPeriodo($manha, $fimDeSemana));
         $this->assertTrue($service->cruzaPeriodo($tarde, $fimDeSemana));
+    }
+
+    public function test_exclusao_do_mesmo_cliente_anula_a_exclusividade()
+    {
+        $service = new DespachoRegraService();
+
+        $exclusividade = $this->regra(self::ANA, self::ECG, self::CLIENTE);
+        $exclusao = $this->regra(self::ANA, self::ECG, self::CLIENTE, 'EXCLUSAO');
+
+        $this->assertTrue($service->colidemNoMedico($exclusividade, $exclusao));
+        $this->assertTrue($service->colidemNoMedico($exclusao, $exclusividade));
+    }
+
+    public function test_exclusao_geral_anula_qualquer_exclusividade()
+    {
+        $service = new DespachoRegraService();
+
+        $exclusividade = $this->regra(self::ANA, self::ECG, self::CLIENTE);
+        $exclusao = $this->regra(self::ANA, self::ECG, 0, 'EXCLUSAO');
+
+        $this->assertTrue($service->colidemNoMedico($exclusividade, $exclusao));
+    }
+
+    public function test_exclusao_de_outro_cliente_nao_colide()
+    {
+        $service = new DespachoRegraService();
+
+        $geral = $this->regra(self::ANA, self::ECG, 0);
+        $exclusao = $this->regra(self::ANA, self::ECG, self::CLIENTE, 'EXCLUSAO');
+        $doCliente = $this->regra(self::ANA, self::ECG, self::OUTRO_CLIENTE);
+
+        $this->assertFalse($service->colidemNoMedico($geral, $exclusao));
+        $this->assertFalse($service->colidemNoMedico($doCliente, $exclusao));
+    }
+
+    public function test_exclusao_repetida_colide_so_no_mesmo_cliente()
+    {
+        $service = new DespachoRegraService();
+
+        $a = $this->regra(self::ANA, self::ECG, self::CLIENTE, 'EXCLUSAO');
+        $b = $this->regra(self::ANA, self::ECG, self::CLIENTE, 'EXCLUSAO');
+        $c = $this->regra(self::ANA, self::ECG, self::OUTRO_CLIENTE, 'EXCLUSAO');
+
+        $this->assertTrue($service->colidemNoMedico($a, $b));
+        $this->assertFalse($service->colidemNoMedico($a, $c));
+    }
+
+    public function test_dias_com_virgula_sobrando_nao_cruzam_sozinhos()
+    {
+        $service = new DespachoRegraService();
+
+        $a = $this->regra(self::ANA, self::ECG, 0);
+        $a->dias = ',DOM';
+        $b = $this->regra(self::ANA, self::ECG, 0);
+        $b->dias = ',SEG';
+
+        $this->assertSame(['DOM', 'SEG'], $service->getDias(',DOM, SEG,'));
+        $this->assertFalse($service->cruzaPeriodo($a, $b));
+    }
+
+    public function test_reserva_maxima_atingida_so_com_limite_preenchido()
+    {
+        $service = new DespachoRegraService();
+
+        $this->assertFalse($service->isReservaMaximaAtingida(null, 9999));
+        $this->assertFalse($service->isReservaMaximaAtingida(500, 499));
+        $this->assertTrue($service->isReservaMaximaAtingida(500, 500));
+        $this->assertTrue($service->isReservaMaximaAtingida(500, 501));
+    }
+
+    public function test_dono_que_atingiu_o_maximo_libera_o_exame()
+    {
+        $regras = [
+            $this->regra(self::ANA, self::ECG, 0),
+        ];
+        $exame = $this->exame(self::ECG, self::CLIENTE);
+
+        $this->assertSame([self::ANA], $this->donos($regras, $exame));
+        $this->assertSame([], $this->donos($regras, $exame, function () {
+            return false;
+        }));
+    }
+
+    public function test_regra_so_de_cliente_vale_para_qualquer_tipo_de_exame()
+    {
+        $regras = [$this->regra(self::ANA, 0, self::CLIENTE)];
+
+        $this->assertSame([self::ANA], $this->donos($regras, $this->exame(self::ECG, self::CLIENTE)));
+        $this->assertSame([self::ANA], $this->donos($regras, $this->exame(self::RAIO_X, self::CLIENTE)));
+        $this->assertSame([], $this->donos($regras, $this->exame(self::ECG, self::OUTRO_CLIENTE)));
+    }
+
+    public function test_regra_so_de_exame_vale_para_qualquer_cliente()
+    {
+        $regras = [$this->regra(self::ANA, self::ECG, 0)];
+
+        $this->assertSame([self::ANA], $this->donos($regras, $this->exame(self::ECG, self::CLIENTE)));
+        $this->assertSame([], $this->donos($regras, $this->exame(self::RAIO_X, self::CLIENTE)));
+    }
+
+    public function test_cliente_e_exame_vencem_so_cliente_e_so_exame()
+    {
+        $regras = [
+            $this->regra(self::ANA, 0, self::CLIENTE),
+            $this->regra(self::BIA, self::ECG, 0),
+            $this->regra(self::CAIO, self::ECG, self::CLIENTE),
+        ];
+
+        $this->assertSame([self::CAIO], $this->donos($regras, $this->exame(self::ECG, self::CLIENTE)));
+        $this->assertSame([self::ANA], $this->donos($regras, $this->exame(self::RAIO_X, self::CLIENTE)));
+        $this->assertSame([self::BIA], $this->donos($regras, $this->exame(self::ECG, self::OUTRO_CLIENTE)));
+    }
+
+    public function test_exclusao_so_de_cliente_barra_o_medico_em_qualquer_exame()
+    {
+        $regras = [
+            $this->regra(self::ANA, self::ECG, 0),
+            $this->regra(self::ANA, 0, self::CLIENTE, 'EXCLUSAO'),
+        ];
+
+        $this->assertSame([], $this->donos($regras, $this->exame(self::ECG, self::CLIENTE)));
+        $this->assertSame([self::ANA], $this->donos($regras, $this->exame(self::ECG, self::OUTRO_CLIENTE)));
+    }
+
+    public function test_escopos_que_se_cruzam_sem_conter_se_atrapalham()
+    {
+        $service = new DespachoRegraService();
+
+        $clienteX = $this->regra(self::ANA, 0, self::CLIENTE);
+        $ecg = $this->regra(self::BIA, self::ECG, 0);
+        $ecgClienteX = $this->regra(self::BIA, self::ECG, self::CLIENTE);
+        $raioXOutro = $this->regra(self::BIA, self::RAIO_X, self::OUTRO_CLIENTE);
+
+        // cruzam: ECG do cliente X cai nos dois, e um não contém o outro
+        $this->assertTrue($service->escoposSeAtrapalham($clienteX, $ecg));
+        // um dentro do outro vale: a mais específica vence
+        $this->assertFalse($service->escoposSeAtrapalham($ecgClienteX, $ecg));
+        $this->assertFalse($service->escoposSeAtrapalham($ecgClienteX, $clienteX));
+        // iguais atrapalham
+        $this->assertTrue($service->escoposSeAtrapalham($ecg, $this->regra(self::ANA, self::ECG, 0)));
+        // sem exame em comum
+        $this->assertFalse($service->escoposSeAtrapalham($clienteX, $raioXOutro));
+    }
+
+    public function test_exclusao_so_cobre_a_exclusividade_se_contiver_o_escopo_dela()
+    {
+        $service = new DespachoRegraService();
+
+        $exclusividade = $this->regra(self::ANA, self::ECG, self::CLIENTE);
+
+        $this->assertTrue($service->colidemNoMedico($exclusividade, $this->regra(self::ANA, 0, self::CLIENTE, 'EXCLUSAO')));
+        $this->assertTrue($service->colidemNoMedico($exclusividade, $this->regra(self::ANA, self::ECG, 0, 'EXCLUSAO')));
+        // exclusão de outro cliente, ou de outro exame, só tira uma parte
+        $geral = $this->regra(self::ANA, self::ECG, 0);
+        $this->assertFalse($service->colidemNoMedico($geral, $this->regra(self::ANA, 0, self::CLIENTE, 'EXCLUSAO')));
+        $this->assertFalse($service->colidemNoMedico($geral, $this->regra(self::ANA, self::RAIO_X, self::CLIENTE, 'EXCLUSAO')));
     }
 
     private function donos($regras, $exame, callable $disponivel = null)
