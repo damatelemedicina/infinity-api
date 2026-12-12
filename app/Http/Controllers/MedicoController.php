@@ -133,7 +133,23 @@ class MedicoController extends Controller
 
     private function doValidate($data) {
         if ($this->isNullOrEmptyValue($data['crm'])) throw new CadastroException('O CRM é de preenchimento obrigatório!');
+
+        $minima = $this->getReserva($data['reserva_minima'], 'mínima');
+        $maxima = $this->getReserva($data['reserva_maxima'], 'máxima');
+        if (!is_null($minima) && !is_null($maxima) && $minima > $maxima) {
+            throw new CadastroException('A reserva mínima não pode ser maior que a máxima!');
+        }
+
         return $data;
+    }
+
+    /**
+     * Vazio significa sem reserva (nulo). Aceita só inteiro maior que zero.
+     */
+    private function getReserva($valor, $nome) {
+        if ($this->isNullOrEmptyValue($valor)) return null;
+        if (!ctype_digit((string) $valor)) throw new CadastroException("A reserva {$nome} deve ser um número inteiro positivo!");
+        return (int) $valor;
     }
 
     public function setMedico(Request $request)
@@ -162,6 +178,8 @@ class MedicoController extends Controller
         $medico->assinatura = $this->isNullOrEmptyValue($upload['assinatura']) ? $medico->assinatura : $upload['assinatura'];
         $medico->assinatura_oit = $this->isNullOrEmptyValue($upload['assinatura-oit']) ? $medico->assinatura_oit : $upload['assinatura-oit'];
         $medico->fora_despacho = filter_var($data['fora_despacho'], FILTER_VALIDATE_BOOLEAN);
+        $medico->reserva_minima = $this->getReserva($data['reserva_minima'], 'mínima');
+        $medico->reserva_maxima = $this->getReserva($data['reserva_maxima'], 'máxima');
 
         if ($renovar) {
             $medico->certificado = $this->isNullOrEmptyValue($upload['certificado']) ? null : $upload['certificado'];
