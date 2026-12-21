@@ -178,6 +178,8 @@ class MedicoController extends Controller
         $medico->assinatura = $this->isNullOrEmptyValue($upload['assinatura']) ? $medico->assinatura : $upload['assinatura'];
         $medico->assinatura_oit = $this->isNullOrEmptyValue($upload['assinatura-oit']) ? $medico->assinatura_oit : $upload['assinatura-oit'];
         $medico->fora_despacho = filter_var($data['fora_despacho'], FILTER_VALIDATE_BOOLEAN);
+        // ausente (front antigo em cache) mantém a recusa liberada
+        $medico->pode_recusar = filter_var($data['pode_recusar'] ?? true, FILTER_VALIDATE_BOOLEAN);
         $medico->reserva_minima = $this->getReserva($data['reserva_minima'], 'mínima');
         $medico->reserva_maxima = $this->getReserva($data['reserva_maxima'], 'máxima');
 
