@@ -282,6 +282,7 @@ class ExameController extends Controller
         $exame['soc_seq_resultado'] = $exameSoc['soc_seq_resultado'];
         $exame['soc_seq_ficha'] = $exameSoc['soc_seq_ficha'];
         $exame['soc_codigo_exame'] = $exameSoc['soc_codigo_exame'];
+        $exame['pode_recusar'] = (bool) Medico::where('id', $medicoId)->value('pode_recusar');
 
         // getExameParaLaudar() vem de uma stored procedure (GetExameParaLaudar)
         // com lista fixa de colunas, que não inclui as colunas novas do Orthanc
